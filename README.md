@@ -19,7 +19,7 @@
 - 单文件 CLI：`run.py`
 - 渠道模板：`channels/example`
 - 完整假链路：`channels/fake_protocol`
-- 邮箱接口：`mock` / `http_api` / `mail_hub`（已集成 `integrations/mail-hub`）
+- 邮箱接口：`mock` / `http_api` / `mail_hub`（连接外部 Mail Hub 服务）
 - 打码接口：`none` / `http_api`
 - 代理接口：`none` / `static` / `http_api` / `clash_shared`
 - 每轮输出：`results.json`、`accounts_for_import.jsonl`、`run.log`
@@ -120,28 +120,25 @@ ctx.proxy.failure(route, reason="blocked")
 
 HTTP 接口契约见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
 
-### 使用已复制的 Mail Hub 邮箱聚合
+### 使用外部 Mail Hub 邮箱聚合
 
-`D:\tempmail` 已复制到 `integrations/mail-hub/`（不包含 `.env`、`data/*.db`、`node_modules` 等本地运行数据）。先启动服务：
+本项目不内置 Mail Hub 服务端源码；建议把 Mail Hub 单独部署到 VPS 或独立目录，然后通过 HTTP API 连接。
 
-```powershell
-cd integrations\mail-hub
-copy .env.example .env
-# 编辑 .env，设置 API_SECRET
-npm install
-npm run build
-npm start
-```
-
-然后在本项目配置：
+在本项目配置：
 
 ```json
 "email": {
   "provider": "mail_hub",
-  "base_url": "http://127.0.0.1:3100",
+  "base_url": "https://mail.example.com",
   "api_key_env": "EMAIL_API_KEY",
   "delete_on_release": true
 }
+```
+
+本地联调时，`base_url` 可以使用：
+
+```json
+"base_url": "http://127.0.0.1:3100"
 ```
 
 运行前设置：
@@ -149,6 +146,8 @@ npm start
 ```powershell
 $env:EMAIL_API_KEY="你的 Mail Hub API_SECRET 或 API Key"
 ```
+
+注册模板会调用 Mail Hub 的 `POST /api/inbox` 创建邮箱，并通过 `GET /api/inbox/:id/code?wait=true` 等待和自动提取验证码。
 
 ## Config
 

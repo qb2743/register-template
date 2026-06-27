@@ -83,28 +83,22 @@ Response can be any JSON object.
 
 ## Mail Hub / tempmail Provider
 
-本仓库已将 `D:\tempmail` 的 Mail Hub 项目源码复制到 `integrations/mail-hub/`，并在 Python 侧新增 `mail_hub` 邮箱 provider。
-
-启动 Mail Hub：
-
-```powershell
-cd integrations\mail-hub
-copy .env.example .env
-# 编辑 .env，设置 API_SECRET
-npm install
-npm run build
-npm start
-```
-
-或开发模式：
-
-```powershell
-cd integrations\mail-hub
-npm install
-npm run dev
-```
+`mail_hub` provider 用于连接外部 Mail Hub 邮箱聚合服务。推荐将 Mail Hub 单独部署到 VPS 或独立仓库，本项目只保留 HTTP API 客户端适配逻辑。
 
 Python 项目配置：
+
+```json
+{
+  "email": {
+    "provider": "mail_hub",
+    "base_url": "https://mail.example.com",
+    "api_key_env": "EMAIL_API_KEY",
+    "delete_on_release": true
+  }
+}
+```
+
+本地联调时可将 `base_url` 指向本机 Mail Hub：
 
 ```json
 {
@@ -134,7 +128,7 @@ Python 项目配置：
 - `code_type`：传给 `/code` 的 `type` 查询参数，可为 `numeric`、`alphanumeric`、`link`。
 - `delete_on_release`：默认 `true`，释放时关闭 Mail Hub inbox。
 
-完整 Mail Hub API 文档位于 `integrations/mail-hub/docs/API.md`。
+Mail Hub 服务端请参考其独立项目文档部署；本仓库不保存 Mail Hub 服务端源码、数据库或运行数据。
 
 ## Captcha Provider
 
