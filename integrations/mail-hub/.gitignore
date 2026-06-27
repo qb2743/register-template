@@ -1,0 +1,40 @@
+node_modules/
+dist/
+data/
+backups/
+*.db
+*.log
+
+.env
+.env.*
+!.env.example
+
+# GPTMail proxy runtime
+gptmail/node_modules/
+gptmail/runtime/
+gptmail/.env
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local-only docs
+CLAUDE.md
+AGENTS.md
+TODO.md
+DESIGN.md
+PRODUCT.md
+docs/providers/
+docs/superpowers/
+
+# Optional vendor-specific extensions (loaded at runtime if present)
+src/routes/extensions.ts
+src/public/extensions.js
+vendor-extensions/
+
+# Playwright MCP
+.playwright-mcp/
+mailhub_test.html
+logo-preview.html

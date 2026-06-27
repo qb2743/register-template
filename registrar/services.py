@@ -45,16 +45,52 @@ class EmailService:
             inbox = Inbox(email=email, token=str(data.get("token") or ""), meta=data)
             self.logger.info("email.acquire ok email=%s", inbox.email)
             return inbox
+        if provider == "mail_hub":
+            data = self._mail_hub_post("/api/inbox", {
+                "for": service,
+                "provider": opts.get("mail_provider") or opts.get("provider_name") or self.settings.get("mail_provider") or self.settings.get("provider_name"),
+                "domain": opts.get("domain") or self.settings.get("domain"),
+                "subdomain": opts.get("subdomain") or self.settings.get("subdomain"),
+                "username": opts.get("username") or opts.get("name"),
+                "duration": opts.get("duration") or self.settings.get("duration"),
+                "needPolling": opts.get("need_polling", self.settings.get("need_polling", True)),
+            })
+            email = str(data.get("address") or data.get("email") or "")
+            inbox_id = str(data.get("id") or data.get("token") or "")
+            if not email or not inbox_id:
+                raise ValueError("mail_hub create inbox response missing address/id")
+            inbox = Inbox(email=email, token=inbox_id, meta=data)
+            self.logger.info("email.acquire ok email=%s provider=mail_hub inbox_id=%s", inbox.email, inbox.token)
+            return inbox
         raise ValueError(f"unsupported email provider: {provider}")
 
     def wait(self, inbox: Inbox, kind: str = "code", timeout: int = 180, pattern: str | None = None) -> str:
         started = time.perf_counter()
         self.logger.info("email.wait start email=%s kind=%s timeout=%s", inbox.email, kind, timeout)
-        if self.settings.get("provider", "mock") == "mock":
+        provider = self.settings.get("provider", "mock")
+        if provider == "mock":
             self.logger.info("email.wait ok email=%s elapsed_ms=0", inbox.email)
             return "000000"
-        data = self._post("wait", {"email": inbox.email, "token": inbox.token, "kind": kind, "timeout": timeout})
-        text = str(data.get("value") or data.get("text") or "")
+        if provider == "mail_hub":
+            type_filter = self.settings.get("code_type") or ("link" if kind == "link" else None)
+            query: dict[str, Any] = {"wait": "true", "timeout": timeout}
+            if type_filter:
+                query["type"] = type_filter
+            since = inbox.meta.get("last_received_at") if isinstance(inbox.meta, dict) else None
+            if since and self.settings.get("use_since", False):
+                query["since"] = since
+            data = self._mail_hub_get(f"/api/inbox/{inbox.token}/code", query)
+            codes = data.get("codes")
+            if isinstance(codes, list) and codes:
+                first = codes[0]
+                text = str(first.get("value") or first.get("code") or "") if isinstance(first, dict) else str(first)
+            else:
+                text = str(data.get("value") or data.get("text") or "")
+            if isinstance(inbox.meta, dict) and data.get("receivedAt"):
+                inbox.meta["last_received_at"] = data.get("receivedAt")
+        else:
+            data = self._post("wait", {"email": inbox.email, "token": inbox.token, "kind": kind, "timeout": timeout})
+            text = str(data.get("value") or data.get("text") or "")
         if pattern:
             match = re.search(pattern, text)
             if not match:
@@ -68,7 +104,19 @@ class EmailService:
 
     def release(self, inbox: Inbox, success: bool) -> None:
         self.logger.info("email.release email=%s success=%s", inbox.email, success)
-        if self.settings.get("provider", "mock") == "mock":
+        provider = self.settings.get("provider", "mock")
+        if provider == "mock":
+            return
+        if provider == "mail_hub":
+            service = ""
+            if isinstance(inbox.meta, dict):
+                service = str(inbox.meta.get("target_service") or inbox.meta.get("for") or "")
+            report = {"success": success}
+            if service:
+                report["service"] = service
+            self._mail_hub_post(f"/api/inbox/{inbox.token}/report", report)
+            if self.settings.get("delete_on_release", True):
+                self._mail_hub_delete(f"/api/inbox/{inbox.token}")
             return
         self._post("release", {"email": inbox.email, "token": inbox.token, "success": success})
 
@@ -76,8 +124,26 @@ class EmailService:
         url = str(self.settings.get("api_url") or "").rstrip("/")
         if not url:
             raise ValueError("email.api_url is required for http_api")
-        headers = _auth_headers(self.settings)
-        response = httpx.post(f"{url}/{action}", json=payload, headers=headers, timeout=60)
+        return self._json_response(httpx.post(f"{url}/{action}", json=payload, headers=_auth_headers(self.settings), timeout=60))
+
+    def _mail_hub_base_url(self) -> str:
+        url = str(self.settings.get("api_url") or self.settings.get("base_url") or "").rstrip("/")
+        if not url:
+            raise ValueError("email.api_url or email.base_url is required for mail_hub")
+        return url
+
+    def _mail_hub_post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        clean_payload = {k: v for k, v in payload.items() if v is not None and v != ""}
+        return self._json_response(httpx.post(f"{self._mail_hub_base_url()}{path}", json=clean_payload, headers=_auth_headers(self.settings), timeout=60))
+
+    def _mail_hub_get(self, path: str, params: dict[str, Any]) -> dict[str, Any]:
+        return self._json_response(httpx.get(f"{self._mail_hub_base_url()}{path}", params=params, headers=_auth_headers(self.settings), timeout=max(60, int(params.get("timeout", 60)) + 15)))
+
+    def _mail_hub_delete(self, path: str) -> dict[str, Any]:
+        return self._json_response(httpx.delete(f"{self._mail_hub_base_url()}{path}", headers=_auth_headers(self.settings), timeout=60))
+
+    @staticmethod
+    def _json_response(response: httpx.Response) -> dict[str, Any]:
         response.raise_for_status()
         data = response.json()
         if not isinstance(data, dict):

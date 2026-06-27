@@ -5,14 +5,14 @@ import logging
 import subprocess
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from registrar.services import ProxyService, _clash_candidate_nodes, _resolve_clash_group_name
+from registrar.services import EmailService, ProxyService, _clash_candidate_nodes, _resolve_clash_group_name
 
 
 def test_dry_run_smoke() -> None:
@@ -67,6 +67,48 @@ def test_fake_protocol_smoke() -> None:
     assert "start signup: ok" in log
 
 
+def test_mail_hub_email_provider_maps_lifecycle() -> None:
+    settings = {
+        "provider": "mail_hub",
+        "base_url": "http://mailhub.local",
+        "api_key": "secret",
+        "delete_on_release": True,
+    }
+    service = EmailService(settings, logging.getLogger("test"))
+
+    def response(payload):
+        r = Mock()
+        r.raise_for_status.return_value = None
+        r.json.return_value = payload
+        return r
+
+    with patch("registrar.services.httpx.post") as post, \
+         patch("registrar.services.httpx.get") as get, \
+         patch("registrar.services.httpx.delete") as delete:
+        post.side_effect = [
+            response({"id": "inbox-1", "address": "u@example.com", "target_service": "target.test"}),
+            response({"ok": True}),
+        ]
+        get.return_value = response({"codes": [{"type": "numeric", "value": "123456"}], "receivedAt": "2026-01-01T00:00:00Z"})
+        delete.return_value = response({"ok": True})
+
+        inbox = service.acquire(service="target.test")
+        code = service.wait(inbox, pattern=r"\d{6}")
+        service.release(inbox, success=True)
+
+    assert inbox.email == "u@example.com"
+    assert inbox.token == "inbox-1"
+    assert code == "123456"
+    post.assert_any_call(
+        "http://mailhub.local/api/inbox",
+        json={"for": "target.test", "needPolling": True},
+        headers={"Authorization": "Bearer secret"},
+        timeout=60,
+    )
+    get.assert_called_once()
+    delete.assert_called_once_with("http://mailhub.local/api/inbox/inbox-1", headers={"Authorization": "Bearer secret"}, timeout=60)
+
+
 def test_clash_shared_proxy_provider_uses_local_proxy_and_selection() -> None:
     settings = {
         "provider": "clash_shared",
@@ -106,5 +148,6 @@ def test_clash_helpers_resolve_and_filter_nodes() -> None:
 if __name__ == "__main__":
     test_dry_run_smoke()
     test_fake_protocol_smoke()
+    test_mail_hub_email_provider_maps_lifecycle()
     test_clash_shared_proxy_provider_uses_local_proxy_and_selection()
     test_clash_helpers_resolve_and_filter_nodes()

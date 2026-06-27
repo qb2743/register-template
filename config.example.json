@@ -3,7 +3,13 @@
   "workers": 1,
   "email": {
     "provider": "mock",
-    "domain": "example.test"
+    "domain": "example.test",
+    "mail_hub_example": {
+      "provider": "mail_hub",
+      "base_url": "http://127.0.0.1:3100",
+      "api_key_env": "EMAIL_API_KEY",
+      "delete_on_release": true
+    }
   },
   "captcha": {
     "provider": "none",
