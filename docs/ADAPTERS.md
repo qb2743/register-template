@@ -130,6 +130,13 @@ Config:
 }
 ```
 
+Supported providers:
+
+- `none`: direct connection, returns an empty `proxy_url`.
+- `static`: returns `static_url` for every account.
+- `http_api`: asks your own proxy service for a lease.
+- `clash_shared`: switches a Clash/Mihomo selector group, then returns the local Clash proxy entry.
+
 ### `POST /acquire`
 
 Request:
@@ -170,6 +177,54 @@ Request:
 {
   "proxy_url": "socks5://127.0.0.1:7890",
   "reason": "blocked"
+}
+```
+
+## Clash / Mihomo Shared Proxy
+
+Use `clash_shared` when one local Clash/Mihomo HTTP proxy entry should be reused while the selected upstream node changes before each account flow.
+
+Config:
+
+```json
+{
+  "proxy": {
+    "provider": "clash_shared",
+    "local_url": "http://127.0.0.1:7890",
+    "clash": {
+      "controller_url": "http://127.0.0.1:9090",
+      "secret": "optional-controller-secret",
+      "group_name": "Proxy",
+      "strategy": "random",
+      "test_url": "https://www.cloudflare.com/cdn-cgi/trace",
+      "blacklist": ["direct", "expire"]
+    }
+  }
+}
+```
+
+Fields:
+
+- `local_url`: the local HTTP proxy entry used by `ctx.http.client(proxy_url=...)`.
+- `clash.controller_url`: Clash/Mihomo external controller base URL.
+- `clash.secret`: optional controller bearer token.
+- `clash.group_name`: selector group name. Exact, normalized, and partial normalized matches are supported.
+- `clash.strategy`: `random` or `fastest`. `fastest` calls the controller delay endpoint for each candidate and falls back to random if none respond.
+- `clash.test_url`: URL passed to the delay endpoint in `fastest` mode.
+- `clash.blacklist`: node-name keywords to exclude before selection.
+
+Returned route example:
+
+```json
+{
+  "proxy_url": "http://127.0.0.1:7890",
+  "source": "clash_shared",
+  "label": "Proxy -> hk-01",
+  "clash": {
+    "group_name": "Proxy",
+    "node_name": "hk-01",
+    "latency_ms": 123
+  }
 }
 ```
 

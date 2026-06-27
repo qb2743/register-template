@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import json
+import logging
 import subprocess
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from registrar.services import ProxyService, _clash_candidate_nodes, _resolve_clash_group_name
 
 
 def test_dry_run_smoke() -> None:
@@ -61,6 +67,44 @@ def test_fake_protocol_smoke() -> None:
     assert "start signup: ok" in log
 
 
+def test_clash_shared_proxy_provider_uses_local_proxy_and_selection() -> None:
+    settings = {
+        "provider": "clash_shared",
+        "local_url": "http://127.0.0.1:7890",
+        "clash": {
+            "controller_url": "http://127.0.0.1:9090",
+            "group_name": "Proxy",
+        },
+    }
+    selection = {"group_name": "Proxy", "node_name": "node-a", "latency_ms": 123}
+
+    with patch("registrar.services._switch_clash_node", return_value=selection) as switch:
+        route = ProxyService(settings, logging.getLogger("test")).acquire(target="fake", account="a@example.test")
+
+    switch.assert_called_once()
+    assert route["proxy_url"] == "http://127.0.0.1:7890"
+    assert route["source"] == "clash_shared"
+    assert route["label"] == "Proxy -> node-a"
+    assert route["clash"] == selection
+
+
+def test_clash_helpers_resolve_and_filter_nodes() -> None:
+    proxies = {
+        "节点选择": {"type": "Selector", "all": ["fr-1", "us-1", "DIRECT", "reject-me"]},
+        "fr-1": {"type": "Shadowsocks"},
+        "us-1": {"type": "Trojan"},
+        "DIRECT": {"type": "Direct"},
+        "reject-me": {"type": "Reject"},
+    }
+
+    group = _resolve_clash_group_name(proxies, "节点")
+
+    assert group == "节点选择"
+    assert _clash_candidate_nodes(proxies, group, ["us"]) == ["fr-1"]
+
+
 if __name__ == "__main__":
     test_dry_run_smoke()
     test_fake_protocol_smoke()
+    test_clash_shared_proxy_provider_uses_local_proxy_and_selection()
+    test_clash_helpers_resolve_and_filter_nodes()

@@ -21,7 +21,7 @@
 - 完整假链路：`channels/fake_protocol`
 - 邮箱接口：`mock` / `http_api`
 - 打码接口：`none` / `http_api`
-- 代理接口：`none` / `static` / `http_api`
+- 代理接口：`none` / `static` / `http_api` / `clash_shared`
 - 每轮输出：`results.json`、`accounts_for_import.jsonl`、`run.log`
 - 详细步骤日志：开始、成功、失败、耗时、HTTP 状态码
 
@@ -147,6 +147,27 @@ HTTP 接口契约见 [docs/ADAPTERS.md](docs/ADAPTERS.md)。
   }
 }
 ```
+
+使用 Clash/Mihomo 共享入口并在每轮开始前自动切换节点：
+
+```json
+{
+  "proxy": {
+    "provider": "clash_shared",
+    "local_url": "http://127.0.0.1:7890",
+    "clash": {
+      "controller_url": "http://127.0.0.1:9090",
+      "secret": "",
+      "group_name": "Proxy",
+      "strategy": "random",
+      "test_url": "https://www.cloudflare.com/cdn-cgi/trace",
+      "blacklist": []
+    }
+  }
+}
+```
+
+`strategy` 可设为 `random` 或 `fastest`。channel 代码仍然只需要调用 `ctx.proxy.acquire(...)`，再把返回的 `route["proxy_url"]` 传给 `ctx.http.client(...)`。
 
 把真实密钥放到环境变量或 `.env`，不要提交到 Git。
 
